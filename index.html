@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>出海全景图 (V35最终发布版)</title>
+    <style>
+        :root { --bg-color: #f4f5f7; --border-color: #dfe1e6; }
+        
+        /* 基础设置 */
+        html, body {
+            height: 100%; margin: 0; padding: 0; overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Microsoft YaHei", "Segoe UI", Roboto, sans-serif; 
+            background: var(--bg-color); color: #172b4d;
+            display: flex; flex-direction: column;
+        }
+        
+        /* 顶部控制栏 */
+        .controls {
+            flex-shrink: 0; background: white; padding: 10px 16px; 
+            border-bottom: 1px solid #ccc; box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+            display: flex; flex-wrap: wrap; align-items: center; gap: 16px; z-index: 200;
+        }
+
+        /* 外部容器 */
+        .table-container {
+            flex-grow: 1; position: relative; padding: 0 16px 0 16px; 
+            overflow: hidden; display: flex; flex-direction: column;
+        }
+
+        /* 表格本身 */
+        .matrix-table {
+            display: grid;
+            grid-auto-rows: min-content; 
+            grid-template-columns: 60px repeat(var(--col-count, 1), minmax(var(--col-width, 60px), 1fr)); 
+            gap: 1px; background: var(--border-color); border: 1px solid var(--border-color);
+            overflow: auto; flex-grow: 1; max-height: 100%; padding-bottom: 40px; 
+        }
+        
+        /* --- 冻结逻辑 --- */
+        .header {
+            background: #f8f9fa; padding: 10px 4px; font-weight: 800; color: #2c3e50; 
+            display: flex; align-items: center; justify-content: center; text-align: center;
+            font-size: 13px; 
+            line-height: 1.2; word-break: break-all;
+            position: sticky; top: 0; z-index: 90; 
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05); border-bottom: 1px solid #dfe1e6;
+            height: auto; min-height: 40px;
+        }
+
+        .year-col {
+            font-size: 13px; 
+            font-weight: 800; background: #ebecf0; color: #333;
+            display: flex; align-items: center; justify-content: center; 
+            border-right: 1px solid #ddd;
+            position: sticky; left: 0; z-index: 80; box-shadow: 4px 0 8px rgba(0,0,0,0.1); 
+            height: 100%; 
+        }
+
+        .header.corner-cell {
+            position: sticky; top: 0; left: 0; z-index: 100; 
+            background: #e3e4e6;
+            border-right: 1px solid #ccc; border-bottom: 1px solid #ccc;
+        }
+
+        .cell { 
+            background: #fff; padding: 5px; 
+            display: flex; flex-direction: column; gap: 6px; 
+            overflow: visible; height: 100%; box-sizing: border-box; min-height: 60px; 
+        }
+
+        /* UI组件 */
+        .control-group { display: flex; align-items: center; gap: 8px; border-right: 1px solid #eee; padding-right: 12px; }
+        .control-group:last-child { border-right: none; }
+        .control-label { font-size: 12px; font-weight: bold; color: #5e6c84; }
+        .btn { border: none; color: white; background-color: #0052cc; padding: 6px 12px; border-radius: 4px; font-weight: 600; cursor: pointer; transition: 0.2s; font-size: 12px;}
+        .btn:hover { background-color: #0065ff; }
+        input[type=range] { cursor: pointer; }
+        select { padding: 5px; border-radius: 4px; border: 1px solid #dfe1e6; background: #fafbfc; font-size: 12px; min-width: 80px; cursor: pointer; }
+
+        /* --- 卡片样式 --- */
+        .card {
+            background: white; border: 1px solid #ebecf0; border-radius: 5px; overflow: hidden;
+            box-shadow: 0 1px 2px rgba(9, 30, 66, 0.08); 
+            display: flex; flex-direction: row; 
+            transition: all 0.2s ease; 
+            min-height: 50px; 
+            cursor: pointer; position: relative; z-index: 2; 
+        }
+        .card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(9, 30, 66, 0.15); border-color: #b3bac5; z-index: 5; position: relative;}
+        
+        .card.is-starred { border: 2px solid #f1c40f !important; box-shadow: 0 4px 12px rgba(241, 196, 15, 0.2); }
+        .card.is-starred .card-middle { background-color: #fffdf0; }
+        .star-icon { position: absolute; top: 2px; right: 4px; color: #f1c40f; font-size: 14px; opacity: 0; transform: scale(0); transition: all 0.2s; pointer-events: none; }
+        .card.is-starred .star-icon { opacity: 1; transform: scale(1); }
+
+        /* 左侧 Region */
+        .card-left-region { 
+            width: 20px; 
+            display: flex; align-items: center; justify-content: center; 
+            color: #42526e; font-weight: 700; 
+            font-size: 10px; 
+            writing-mode: vertical-lr; text-orientation: upright; flex-shrink: 0; 
+            border-right: 1px solid rgba(0,0,0,0.05); 
+        }
+        /* 全球：极浅灰蓝 */
+        .card-left-region.is-global { background-color: #eceff1 !important; color: #455a64 !important; }
+
+        /* 中间内容区 */
+        .card-middle { flex: 1; display: flex; flex-direction: column; padding: 5px 6px; justify-content: center; min-width: 0; position: relative; }
+        
+        /* 核心内容字体 */
+        .card-body { 
+            font-size: 12px; 
+            color: #172b4d; 
+            font-weight: 600; 
+            line-height: 1.35; 
+            margin-bottom: 3px; margin-right: 12px; 
+        }
+        
+        /* 国家字体 */
+        .card-footer { 
+            font-size: 11px; 
+            color: #6b778c; 
+            display: flex; align-items: flex-start; 
+            white-space: normal; overflow: visible; line-height: 1.3; 
+        }
+        .card-footer::before { content: '📍'; margin-right: 2px; flex-shrink: 0; margin-top: 1px; font-size: 11px; }
+        
+        /* 右侧业务 */
+        .card-right-business { 
+            width: 18px; 
+            display: flex; align-items: center; justify-content: center; 
+            color: white; font-weight: 700; 
+            font-size: 10px; 
+            flex-shrink: 0; 
+        }
+        .card-right-business.is-chinese { writing-mode: vertical-lr; text-orientation: upright; letter-spacing: 1px; }
+        .card-right-business.is-english { writing-mode: vertical-rl; text-orientation: sideways; letter-spacing: 0px; font-size: 9px; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <div class="control-group"><h3 style="margin:0; font-size: 16px; color:#172b4d;">🗺️ 出海全景图</h3></div>
+        <div class="control-group">
+            <span class="control-label">↔️ 宽:</span>
+            <input type="range" id="widthSlider" min="80" max="300" value="110" style="width: 100px;">
+        </div>
+        <div class="control-group">
+            <button class="btn" onclick="clearStars()" style="background-color: #6c757d;">🗑️ 清除星标</button>
+        </div>
+        <div class="control-group" id="filterContainer">
+            <select id="filterRegion" onchange="applyFilters()"><option value="all">地区</option></select>
+            <select id="filterBusiness" onchange="applyFilters()"><option value="all">业务</option></select>
+        </div>
+    </div>
+    <div class="table-container">
+        <div id="matrix" class="matrix-table" style="--col-count: 5;">
+            </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 👇👇👇 请把你的 JSON 数据粘贴在下面 👇👇👇
+        // ==========================================
+        
+        const rawData = [
+            
+  {
+    "年份": "2023",
+    "公司": "美团",
+    "大区": "港澳台",
+    "国家": "香港",
+    "赛道": "外卖",
+    "事件": "5月试点Keeta，10月覆盖香港全境 "
+  },
+  {
+    "年份": "2024",
+    "公司": "美团",
+    "大区": "中东",
+    "国家": "沙特",
+    "赛道": "外卖",
+    "事件": "9月中东首站利雅得 "
+  },
+  {
+    "年份": "2025",
+    "公司": "美团",
+    "大区": "中东",
+    "国家": "卡塔尔、科威特、阿联酋",
+    "赛道": "外卖",
+    "事件": "新开三个国家 "
+  },
+  {
+    "年份": "2026",
+    "公司": "美团",
+    "大区": "中东",
+    "国家": "巴林",
+    "赛道": "外卖",
+    "事件": "新开巴林 "
+  },
+  {
+    "年份": "2025",
+    "公司": "美团",
+    "大区": "南美",
+    "国家": "巴西",
+    "赛道": "外卖",
+    "事件": "5月宣布5年10亿美金，12月正式上线圣保罗 "
+  },
+  {
+    "年份": "2019",
+    "公司": "滴滴",
+    "大区": "南美",
+    "国家": "巴西",
+    "赛道": "外卖",
+    "事件": "推出99Food "
+  },
+  {
+    "年份": "2019",
+    "公司": "滴滴",
+    "大区": "南美",
+    "国家": "墨西哥",
+    "赛道": "外卖",
+    "事件": "上线DidiFood "
+  },
+  {
+    "年份": "2025",
+    "公司": "美团",
+    "大区": "中东",
+    "国家": "沙特",
+    "赛道": "即时零售",
+    "事件": "KeeMart（小象）启动 "
+  },
+  {
+    "年份": "2018",
+    "公司": "滴滴",
+    "大区": "南美",
+    "国家": "巴西",
+    "赛道": "打车",
+    "事件": "收购本土平台99，目前市占35-40%和Uber基本持平 "
+  },
+  {
+    "年份": "2018",
+    "公司": "滴滴",
+    "大区": "南美",
+    "国家": "墨西哥",
+    "赛道": "打车",
+    "事件": "滴滴自有品牌上线墨西哥，目前市占第一 "
+  },
+  {
+    "年份": "2019",
+    "公司": "滴滴",
+    "大区": "南美",
+    "国家": "巴西+墨西哥",
+    "赛道": "金融信贷",
+    "事件": "开始为两国司机提供银行服务；巴西推出99Cards "
+  },
+  {
+    "年份": "2020",
+    "公司": "滴滴",
+    "大区": "南美",
+    "国家": "巴西",
+    "赛道": "金融信贷",
+    "事件": "正式推出99Pay "
+  },
+  {
+    "年份": "2024",
+    "公司": "字节",
+    "大区": "东南亚",
+    "国家": "泰国、印尼",
+    "赛道": "到店",
+    "事件": "Q2启动东南亚到店试水，目前已拓展至东南亚其他国家 "
+  },
+  {
+    "年份": "2025",
+    "公司": "美团",
+    "大区": "欧美",
+    "国家": "美国",
+    "赛道": "POS",
+    "事件": "Peppr试运营美国三个城市（业务已关停） "
+  },
+  {
+    "年份": "2025",
+    "公司": "美团",
+    "大区": "欧美",
+    "国家": "英国",
+    "赛道": "充电宝",
+    "事件": "Keeta首次登陆欧洲 "
+  },
+  {
+    "年份": "2025",
+    "公司": "美团",
+    "大区": "港澳台",
+    "国家": "香港",
+    "赛道": "充电宝",
+    "事件": "充电宝海外首站 "
+  },
+  {
+    "年份": "2023",
+    "公司": "字节",
+    "大区": "全球",
+    "国家": "东南亚和拉美用户为主",
+    "赛道": "通用模型",
+    "事件": "2023年豆包推出时海外版Cici同步上线，后更名Dola "
+  },
+  {
+    "年份": "2017",
+    "公司": "字节",
+    "大区": "全球",
+    "国家": "美国、日韩、东南亚、巴西等",
+    "赛道": "短视频",
+    "事件": "Tiktok上线 "
+  },
+  {
+    "年份": "2020",
+    "公司": "字节",
+    "大区": "全球",
+    "国家": null,
+    "赛道": "工具产品",
+    "事件": "Capcut，剪映海外版，跟随Tiktok出海，目前全球1亿DAU "
+  },
+  {
+    "年份": "2023",
+    "公司": "字节",
+    "大区": "全球",
+    "国家": "美国+东南亚+南美",
+    "赛道": "美颜修图",
+    "事件": "Hypic，醒图海外版，目前全球200万+DAU "
+  },
+  {
+    "年份": "2021",
+    "公司": "字节",
+    "大区": "全球",
+    "国家": "美国+东南亚+欧美",
+    "赛道": "拍搜",
+    "事件": "Gauth，字节的拍照搜题产品，最早以教育工具出海 "
+  },
+  {
+    "年份": "2025",
+    "公司": "字节",
+    "大区": "欧美",
+    "国家": "美国欧洲为主",
+    "赛道": "文生图/视频",
+    "事件": "Dreamina，即梦海外版 "
+  },
+  {
+    "年份": "2023",
+    "公司": "字节",
+    "大区": "全球",
+    "国家": null,
+    "赛道": "通用智能体",
+    "事件": "Coze，字节的Agent Studio，低代码开发平台 "
+  },
+  {
+    "年份": "2025",
+    "公司": "字节",
+    "大区": "全球",
+    "国家": "美国，东南亚新加坡",
+    "赛道": "通用智能体",
+    "事件": "Anygen，对标Manus海外上线 "
+  },
+  {
+    "年份": "2025",
+    "公司": "字节",
+    "大区": "全球",
+    "国家": "东南亚+拉美为主",
+    "赛道": "陪伴",
+    "事件": "Anydoor，猫箱海外版 "
+  },
+  {
+    "年份": "2021",
+    "公司": "字节",
+    "大区": "东南亚",
+    "国家": "新加坡+马来",
+    "赛道": "云服务",
+    "事件": "Byte Plus上线 "
+  },
+  {
+    "年份": "2017",
+    "公司": "快手",
+    "大区": "全球",
+    "国家": "主要在东南亚、日韩、巴西",
+    "赛道": "短视频",
+    "事件": "Kwai出海 "
+  },
+  {
+    "年份": "2022",
+    "公司": "快手",
+    "大区": "中东",
+    "国家": "沙特，阿联酋",
+    "赛道": "短视频",
+    "事件": "Kwai重新进入中东 "
+  },
+  {
+    "年份": "2020",
+    "公司": "快手",
+    "大区": "东南亚",
+    "国家": "印度、印尼",
+    "赛道": "短视频",
+    "事件": "东南亚推出Snack Video，后与Kwai合并 "
+  },
+  {
+    "年份": "2020",
+    "公司": "快手",
+    "大区": "欧美",
+    "国家": "美国",
+    "赛道": "短视频",
+    "事件": "在美国市场推出Zynn，后与Kwai合并 "
+  },
+  {
+    "年份": "2024",
+    "公司": "快手",
+    "大区": "全球",
+    "国家": "美国、日韩、英国、东南亚",
+    "赛道": "文生图/视频",
+    "事件": "Kling上线，到25年底2.4亿ARR "
+  },
+  {
+    "年份": "2025",
+    "公司": "阿里",
+    "大区": "全球",
+    "国家": "按MAU排名俄罗斯、印尼、巴西、墨西哥等",
+    "赛道": "通用模型",
+    "事件": "Qwen App正式上线，目前30万海外DAU "
+  },
+  {
+    "年份": "2010",
+    "公司": "阿里",
+    "大区": "全球",
+    "国家": "最先美国日本，其后俄罗斯、巴西",
+    "赛道": "电商",
+    "事件": "AliExpress正式上线 "
+  },
+  {
+    "年份": "2014",
+    "公司": "阿里",
+    "大区": "港澳台",
+    "国家": "香港",
+    "赛道": "云服务",
+    "事件": "阿里云香港数据中心正式上线 "
+  },
+  {
+    "年份": "2015",
+    "公司": "阿里",
+    "大区": "欧美",
+    "国家": "美国",
+    "赛道": "云服务",
+    "事件": "15年上线硅谷数据中心 "
+  },
+  {
+    "年份": "2016",
+    "公司": "阿里",
+    "大区": "东南亚",
+    "国家": "新加坡、马来、印尼、菲律宾等",
+    "赛道": "云服务",
+    "事件": "上线东南亚 "
+  },
+  {
+    "年份": "2016",
+    "公司": "阿里",
+    "大区": "中东",
+    "国家": "迪拜",
+    "赛道": "云服务",
+    "事件": "上线中东 "
+  },
+  {
+    "年份": "2022",
+    "公司": "拼多多",
+    "大区": "欧美",
+    "国家": "美国",
+    "赛道": "电商",
+    "事件": "Temu美国上线 "
+  },
+  {
+    "年份": "2023",
+    "公司": "拼多多",
+    "大区": "全球",
+    "国家": "加拿大、大洋洲、欧洲、亚洲",
+    "赛道": "电商",
+    "事件": "Temu大规模铺城市 "
+  },
+  {
+    "年份": "2023",
+    "公司": "作业帮",
+    "大区": "全球",
+    "国家": "南美、东南亚、美国、英国等",
+    "赛道": "陪伴",
+    "事件": "PolyBuzz，目前全球500万DAU "
+  },
+  {
+    "年份": "2023",
+    "公司": "作业帮",
+    "大区": "全球",
+    "国家": "印尼、菲律宾、美国、越南等",
+    "赛道": "拍搜",
+    "事件": "Question.AI，拍照搜题产品，全球35万DAU "
+  },
+  {
+    "年份": "2013",
+    "公司": "美图",
+    "大区": "东南亚",
+    "国家": "泰国、印尼、印度等",
+    "赛道": "美颜修图",
+    "事件": "Beauty Plus，海外版美图秀秀，最先出海的产品 "
+  },
+  {
+    "年份": "2015",
+    "公司": "美图",
+    "大区": "全球",
+    "国家": "巴西、美国、欧洲等",
+    "赛道": "美颜修图",
+    "事件": "Airbrush，针对欧美市场的修图软件 "
+  },
+  {
+    "年份": "2022",
+    "公司": "美图",
+    "大区": "东南亚",
+    "国家": "越南、泰国、印尼、马来等",
+    "赛道": "美颜修图",
+    "事件": "Wink，修视频的软件，主打东南亚+日韩 "
+  },
+  {
+    "年份": "2023",
+    "公司": "创业公司",
+    "大区": "全球",
+    "国家": "先上线北美，然后东南亚",
+    "赛道": "陪伴",
+    "事件": "MiniMax Talkie "
+  },
+  {
+    "年份": "2025",
+    "公司": "创业公司",
+    "大区": "全球",
+    "国家": "北美、中东、日韩为主",
+    "赛道": "通用智能体",
+    "事件": "Manus "
+  },
+  {
+    "年份": "2024",
+    "公司": "创业公司",
+    "大区": "全球",
+    "国家": "北美+日韩+东南亚",
+    "赛道": "通用智能体",
+    "事件": "Genspark，最早做AI搜索，现在做Agent "
+  },
+  {
+    "年份": "2008",
+    "公司": "创业公司",
+    "大区": "全球",
+    "国家": "北美",
+    "赛道": "电商",
+    "事件": "Shein上线，最早做跨境北美的婚纱 "
+  },
+  {
+    "年份": "2010",
+    "公司": "创业公司",
+    "大区": "全球",
+    "国家": "欧洲",
+    "赛道": "电商",
+    "事件": "Shein上线西班牙，开始进入欧洲"
+  }            
+        ]; 
+        
+        // 👆👆👆 粘贴在上面 👆👆👆
+        // ==========================================
+
+        const palette = ['#ff4757', '#2ed573', '#1e90ff', '#ffa502', '#3742fa', '#f368e0', '#00d2d3', '#5f27cd', '#57606f', '#2f3542', '#ff6b81', '#795548', '#70a1ff', '#eccc68', '#a55eea', '#009688', '#ff7f50', '#34495e', '#8e44ad', '#222f3e'];
+        let businessColorMap = {};
+        
+        // --- 核心修复：地区颜色 ---
+        // 将“中东”改为漠沙色(Tan)，彻底区别于全球灰色
+        const fixedRegionColors = { 
+            '东南亚': '#b2ebf2', 
+            '欧洲': '#dcedc8', 
+            '北美': '#ffccbc', 
+            '南美': '#ffecb3', 
+            '日韩': '#e1bee7', 
+            '中东': '#d7ccc8'  // 🏜️ 漠沙色，很明显
+        };
+        const regionColors = {};
+        const STORAGE_KEY = 'globalization_stars_v1';
+        
+        window.onload = function() {
+            if(!rawData || rawData.length === 0) {
+                document.getElementById('matrix').innerHTML = '<div style="padding:40px;text-align:center;color:#666;font-size:14px;">⚠️ 数据为空，请检查代码中的 rawData 部分。</div>';
+                return;
+            }
+            const cleanData = rawData.filter(row => (row['年份'] || row['Year']) && (row['公司'] || row['Company']));
+            
+            initBusinessColors(cleanData);
+            renderDynamicMatrix(cleanData);
+            setupFilters(cleanData);
+        };
+
+        function getEventContent(item) {
+            return item['事件'] || item['Event'] || item['Content'] || item['关键事件'] || item['Description'] || '';
+        }
+
+        function initBusinessColors(data) {
+            businessColorMap = {}; 
+            let businesses = [...new Set(data.map(d => d['赛道'] || d['Business'] || d['业务']))].filter(Boolean);
+            businesses.sort();
+            businesses.forEach((b, index) => { businessColorMap[b] = palette[index % palette.length]; });
+        }
+        function getBusinessColor(name) { return businessColorMap[name] || '#ccc'; }
+        
+        function getRegionColor(name) {
+            if (!name) return '#eee';
+            if (fixedRegionColors[name]) return fixedRegionColors[name];
+            if (!regionColors[name]) { regionColors[name] = `hsl(${stringToHash(name) % 360}, 50%, 80%)`; } return regionColors[name];
+        }
+        
+        function getStarredIds() { const stored = localStorage.getItem(STORAGE_KEY); return stored ? JSON.parse(stored) : []; }
+        function saveStarredIds(ids) { localStorage.setItem(STORAGE_KEY, JSON.stringify(ids)); }
+        function toggleStar(id) {
+            let ids = getStarredIds();
+            ids.includes(id) ? ids = ids.filter(i => i !== id) : ids.push(id);
+            saveStarredIds(ids);
+        }
+        function clearStars() {
+            if(confirm('清除星标？')) { localStorage.removeItem(STORAGE_KEY); document.querySelectorAll('.card.is-starred').forEach(c => c.classList.remove('is-starred')); }
+        }
+        
+        function generateId(item) { 
+            const evt = getEventContent(item);
+            return `${item['公司']}_${item['年份']}_${stringToHash(evt)}`; 
+        }
+        function stringToHash(str) { let hash = 0; str = String(str); for (let i = 0; i < str.length; i++) { hash = str.charCodeAt(i) + ((hash << 5) - hash); } return Math.abs(hash); }
+        function containsChinese(str) { return /[\u4e00-\u9fa5]/.test(str); }
+
+        const slider = document.getElementById('widthSlider');
+        const matrix = document.getElementById('matrix');
+        slider.addEventListener('input', (e) => { matrix.style.setProperty('--col-width', e.target.value + 'px'); });
+
+        function renderDynamicMatrix(data) {
+            matrix.innerHTML = ''; 
+            const starredIds = getStarredIds();
+            let companies = [...new Set(data.map(d => d['公司'] || d['Company']))].filter(Boolean);
+            const customOrder = ["字节跳动", "美团", "滴滴", "阿里巴巴", "拼多多", "快手", "作业帮", "美图", "创业公司"];
+            companies.sort((a, b) => {
+                const getOrderIndex = (name) => {
+                    for (let i = 0; i < customOrder.length; i++) { if (name.includes(customOrder[i]) || customOrder[i].includes(name)) return i; } return 999; 
+                };
+                return getOrderIndex(a) - getOrderIndex(b);
+            });
+            const years = [...new Set(data.map(d => d['年份'] || d['Year']))].filter(Boolean).sort((a, b) => b - a);
+            matrix.style.setProperty('--col-count', companies.length);
+
+            const corner = document.createElement('div'); corner.className = 'header corner-cell'; corner.innerText = 'Year'; matrix.appendChild(corner);
+            companies.forEach(c => { const th = document.createElement('div'); th.className = 'header'; th.textContent = c; matrix.appendChild(th); });
+
+            years.forEach(y => {
+                const yearCell = document.createElement('div'); yearCell.className = 'year-col'; yearCell.textContent = y; matrix.appendChild(yearCell);
+                companies.forEach(comp => {
+                    const cell = document.createElement('div'); cell.className = 'cell';
+                    const items = data.filter(r => (r['年份'] || r['Year']) == y && (r['公司'] || r['Company']) == comp);
+                    items.forEach(item => {
+                        const card = document.createElement('div'); card.className = 'card';
+                        
+                        const region = item['大区'] || item['Region'] || '';
+                        const business = item['赛道'] || item['Business'] || item['业务'] || '';
+                        const country = item['国家'] || item['Country'] || '';
+                        const eventContent = getEventContent(item);
+
+                        card.dataset.region = region; card.dataset.business = business;
+                        const cardId = generateId(item);
+                        if (starredIds.includes(cardId)) card.classList.add('is-starred');
+                        card.addEventListener('click', function() { this.classList.toggle('is-starred'); toggleStar(cardId); });
+
+                        const leftCol = document.createElement('div'); leftCol.className = 'card-left-region';
+                        leftCol.textContent = region;
+                        if (containsChinese(region)) { leftCol.style.writingMode = 'vertical-lr'; leftCol.style.textOrientation = 'upright'; } else { leftCol.style.writingMode = 'vertical-rl'; leftCol.style.textOrientation = 'sideways'; leftCol.style.fontSize = '9px'; }
+                        
+                        // 全球大区 (回归 #eceff1)
+                        if (region === '全球' || region === 'Global') leftCol.classList.add('is-global'); else leftCol.style.backgroundColor = getRegionColor(region);
+
+                        const middleCol = document.createElement('div'); middleCol.className = 'card-middle';
+                        const starIcon = document.createElement('div'); starIcon.className = 'star-icon'; starIcon.innerHTML = '★'; middleCol.appendChild(starIcon);
+                        
+                        const body = document.createElement('div'); body.className = 'card-body'; 
+                        body.textContent = eventContent; 
+                        
+                        const footer = document.createElement('div'); footer.className = 'card-footer'; 
+                        footer.textContent = country; 
+                        
+                        middleCol.appendChild(body); middleCol.appendChild(footer);
+
+                        const rightCol = document.createElement('div'); rightCol.className = 'card-right-business';
+                        rightCol.textContent = business;
+                        rightCol.style.backgroundColor = getBusinessColor(business);
+                        if (containsChinese(business)) rightCol.classList.add('is-chinese'); else rightCol.classList.add('is-english');
+                        
+                        card.appendChild(leftCol); card.appendChild(middleCol); card.appendChild(rightCol); cell.appendChild(card);
+                    });
+                    matrix.appendChild(cell);
+                });
+            });
+        }
+
+        function setupFilters(data) {
+            const regions = new Set(data.map(d => d['大区'] || d['Region']).filter(Boolean));
+            const businesses = new Set(data.map(d => d['赛道'] || d['Business'] || d['业务']).filter(Boolean));
+            const rSelect = document.getElementById('filterRegion');
+            const bSelect = document.getElementById('filterBusiness');
+            regions.forEach(r => { const opt = document.createElement('option'); opt.value = r; opt.textContent = r; rSelect.appendChild(opt); });
+            businesses.forEach(b => { const opt = document.createElement('option'); opt.value = b; opt.textContent = b; bSelect.appendChild(opt); });
+        }
+        function applyFilters() {
+            const rVal = document.getElementById('filterRegion').value;
+            const bVal = document.getElementById('filterBusiness').value;
+            document.querySelectorAll('.card').forEach(card => {
+                const match = (rVal === 'all' || card.dataset.region === rVal) && (bVal === 'all' || card.dataset.business === bVal);
+                match ? card.classList.remove('dimmed') : card.classList.add('dimmed');
+            });
+        }
+    </script>
+</body>
+</html>
