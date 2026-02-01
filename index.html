@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>出海全景图 (V35最终发布版)</title>
+    <title>出海全景图 (V36筛选修复版)</title>
     <style>
         :root { --bg-color: #f4f5f7; --border-color: #dfe1e6; }
         
@@ -88,6 +88,15 @@
         }
         .card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(9, 30, 66, 0.15); border-color: #b3bac5; z-index: 5; position: relative;}
         
+        /* 变灰效果 (Filter Fix) */
+        .card.dimmed { 
+            opacity: 0.1 !important; 
+            filter: grayscale(100%) !important; 
+            pointer-events: none !important; 
+            border: 1px solid #eee !important;
+            box-shadow: none !important;
+        }
+
         .card.is-starred { border: 2px solid #f1c40f !important; box-shadow: 0 4px 12px rgba(241, 196, 15, 0.2); }
         .card.is-starred .card-middle { background-color: #fffdf0; }
         .star-icon { position: absolute; top: 2px; right: 4px; color: #f1c40f; font-size: 14px; opacity: 0; transform: scale(0); transition: all 0.2s; pointer-events: none; }
@@ -102,7 +111,6 @@
             writing-mode: vertical-lr; text-orientation: upright; flex-shrink: 0; 
             border-right: 1px solid rgba(0,0,0,0.05); 
         }
-        /* 全球：极浅灰蓝 */
         .card-left-region.is-global { background-color: #eceff1 !important; color: #455a64 !important; }
 
         /* 中间内容区 */
@@ -556,7 +564,8 @@
     "国家": "欧洲",
     "赛道": "电商",
     "事件": "Shein上线西班牙，开始进入欧洲"
-  }            
+  }
+            
         ]; 
         
         // 👆👆👆 粘贴在上面 👆👆👆
@@ -565,15 +574,9 @@
         const palette = ['#ff4757', '#2ed573', '#1e90ff', '#ffa502', '#3742fa', '#f368e0', '#00d2d3', '#5f27cd', '#57606f', '#2f3542', '#ff6b81', '#795548', '#70a1ff', '#eccc68', '#a55eea', '#009688', '#ff7f50', '#34495e', '#8e44ad', '#222f3e'];
         let businessColorMap = {};
         
-        // --- 核心修复：地区颜色 ---
-        // 将“中东”改为漠沙色(Tan)，彻底区别于全球灰色
         const fixedRegionColors = { 
-            '东南亚': '#b2ebf2', 
-            '欧洲': '#dcedc8', 
-            '北美': '#ffccbc', 
-            '南美': '#ffecb3', 
-            '日韩': '#e1bee7', 
-            '中东': '#d7ccc8'  // 🏜️ 漠沙色，很明显
+            '东南亚': '#b2ebf2', '欧洲': '#dcedc8', '北美': '#ffccbc', 
+            '南美': '#ffecb3', '日韩': '#e1bee7', '中东': '#d7ccc8' 
         };
         const regionColors = {};
         const STORAGE_KEY = 'globalization_stars_v1';
@@ -596,7 +599,7 @@
 
         function initBusinessColors(data) {
             businessColorMap = {}; 
-            let businesses = [...new Set(data.map(d => d['赛道'] || d['Business'] || d['业务']))].filter(Boolean);
+            let businesses = [...new Set(data.map(d => String(d['赛道'] || d['Business'] || d['业务'] || '').trim()))].filter(Boolean);
             businesses.sort();
             businesses.forEach((b, index) => { businessColorMap[b] = palette[index % palette.length]; });
         }
@@ -655,12 +658,15 @@
                     items.forEach(item => {
                         const card = document.createElement('div'); card.className = 'card';
                         
-                        const region = item['大区'] || item['Region'] || '';
-                        const business = item['赛道'] || item['Business'] || item['业务'] || '';
+                        // 核心修复：清理数据，去除空格，确保匹配成功
+                        const region = String(item['大区'] || item['Region'] || '').trim();
+                        const business = String(item['赛道'] || item['Business'] || item['业务'] || '').trim();
                         const country = item['国家'] || item['Country'] || '';
                         const eventContent = getEventContent(item);
 
-                        card.dataset.region = region; card.dataset.business = business;
+                        card.dataset.region = region; 
+                        card.dataset.business = business;
+                        
                         const cardId = generateId(item);
                         if (starredIds.includes(cardId)) card.classList.add('is-starred');
                         card.addEventListener('click', function() { this.classList.toggle('is-starred'); toggleStar(cardId); });
@@ -669,7 +675,6 @@
                         leftCol.textContent = region;
                         if (containsChinese(region)) { leftCol.style.writingMode = 'vertical-lr'; leftCol.style.textOrientation = 'upright'; } else { leftCol.style.writingMode = 'vertical-rl'; leftCol.style.textOrientation = 'sideways'; leftCol.style.fontSize = '9px'; }
                         
-                        // 全球大区 (回归 #eceff1)
                         if (region === '全球' || region === 'Global') leftCol.classList.add('is-global'); else leftCol.style.backgroundColor = getRegionColor(region);
 
                         const middleCol = document.createElement('div'); middleCol.className = 'card-middle';
@@ -695,20 +700,53 @@
             });
         }
 
+        // --- 核心修复：筛选初始化 ---
         function setupFilters(data) {
-            const regions = new Set(data.map(d => d['大区'] || d['Region']).filter(Boolean));
-            const businesses = new Set(data.map(d => d['赛道'] || d['Business'] || d['业务']).filter(Boolean));
+            // 获取并清理数据
+            let regions = [...new Set(data.map(d => String(d['大区'] || d['Region'] || '').trim()))].filter(Boolean);
+            let businesses = [...new Set(data.map(d => String(d['赛道'] || d['Business'] || d['业务'] || '').trim()))].filter(Boolean);
+
+            // 1. 地区排序：全球/Global 强制第一，其他按字母/拼音排序
+            regions.sort((a, b) => {
+                if (a === '全球' || a === 'Global') return -1;
+                if (b === '全球' || b === 'Global') return 1;
+                return a.localeCompare(b, 'zh');
+            });
+            // 2. 业务排序
+            businesses.sort((a, b) => a.localeCompare(b, 'zh'));
+
             const rSelect = document.getElementById('filterRegion');
             const bSelect = document.getElementById('filterBusiness');
+            
+            // 重置下拉框，防止重复添加
+            rSelect.innerHTML = '<option value="all">地区</option>';
+            bSelect.innerHTML = '<option value="all">业务</option>';
+
             regions.forEach(r => { const opt = document.createElement('option'); opt.value = r; opt.textContent = r; rSelect.appendChild(opt); });
             businesses.forEach(b => { const opt = document.createElement('option'); opt.value = b; opt.textContent = b; bSelect.appendChild(opt); });
+            
+            // 显示筛选容器
+            document.getElementById('filterContainer').style.display = 'flex';
         }
+
+        // --- 核心修复：筛选逻辑 ---
         function applyFilters() {
             const rVal = document.getElementById('filterRegion').value;
             const bVal = document.getElementById('filterBusiness').value;
+            
             document.querySelectorAll('.card').forEach(card => {
-                const match = (rVal === 'all' || card.dataset.region === rVal) && (bVal === 'all' || card.dataset.business === bVal);
-                match ? card.classList.remove('dimmed') : card.classList.add('dimmed');
+                // dataset 里的值已经是 trim 过的
+                const cardRegion = card.dataset.region;
+                const cardBusiness = card.dataset.business;
+
+                const matchRegion = (rVal === 'all' || cardRegion === rVal);
+                const matchBusiness = (bVal === 'all' || cardBusiness === bVal);
+
+                if (matchRegion && matchBusiness) {
+                    card.classList.remove('dimmed');
+                } else {
+                    card.classList.add('dimmed');
+                }
             });
         }
     </script>
